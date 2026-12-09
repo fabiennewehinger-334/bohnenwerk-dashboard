@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vertriebs-Dashboard – BohnenWerk GmbH</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: #ffffff;
+    color: #1f2328;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+  main {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 20px 16px 40px;
+  }
+  header h1 {
+    font-size: 1.5rem;
+    margin: 0 0 4px;
+  }
+  header p {
+    margin: 0 0 20px;
+    color: #59636e;
+  }
+  .stand {
+    font-size: 0.95rem;
+    color: #59636e;
+    margin: 0 0 16px;
+  }
+  .stand strong { color: #1f2328; }
+
+  .kacheln {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+  .kachel {
+    border: 1px solid #d8dee4;
+    border-radius: 10px;
+    padding: 16px;
+    background: #ffffff;
+  }
+  .kachel .label {
+    font-size: 0.9rem;
+    color: #59636e;
+    margin-bottom: 6px;
+  }
+  .kachel .wert {
+    font-size: 1.9rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    word-break: break-word;
+  }
+
+  h2 {
+    font-size: 1.15rem;
+    margin: 0 0 12px;
+  }
+  .balken-liste {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .balken-zeile {
+    margin-bottom: 14px;
+  }
+  .balken-kopf {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 4px;
+    font-size: 0.95rem;
+  }
+  .balken-kopf .name { font-weight: 600; }
+  .balken-kopf .zahlen {
+    color: #59636e;
+    font-variant-numeric: tabular-nums;
+  }
+  .balken-spur {
+    height: 14px;
+    background: #eef1f4;
+    border-radius: 7px;
+    overflow: hidden;
+  }
+  .balken-fuellung {
+    height: 100%;
+    background: #2f6fb3;
+    border-radius: 7px;
+    min-width: 2px;
+  }
+
+  .meldung {
+    border: 1px solid #e0b4b4;
+    background: #fff6f6;
+    color: #8a1f1f;
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .meldung h2 { color: #8a1f1f; margin-bottom: 6px; }
+  .meldung p { margin: 6px 0 0; }
+  .laden { color: #59636e; }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 640px) {
+    .kacheln { grid-template-columns: 1fr; }
+    .kachel .wert { font-size: 1.7rem; }
+    header h1 { font-size: 1.3rem; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Vertriebs-Dashboard</h1>
+    <p>BohnenWerk GmbH</p>
+  </header>
+
+  <p id="laden" class="laden">Daten werden geladen …</p>
+
+  <div id="meldung" class="meldung" role="alert" hidden>
+    <h2>Die Daten konnten nicht geladen werden</h2>
+    <p id="meldung-text"></p>
+  </div>
+
+  <section id="inhalt" hidden>
+    <p class="stand">Stand der Daten: <strong id="stand">–</strong></p>
+
+    <div class="kacheln">
+      <div class="kachel">
+        <div class="label">Leads offen</div>
+        <div class="wert" id="leads-offen">–</div>
+      </div>
+      <div class="kachel">
+        <div class="label">Wert offen</div>
+        <div class="wert" id="wert-offen">–</div>
+      </div>
+      <div class="kachel">
+        <div class="label">Angebote</div>
+        <div class="wert" id="angebote">–</div>
+      </div>
+    </div>
+
+    <h2>Leads je Status</h2>
+    <ul class="balken-liste" id="balken"></ul>
+  </section>
+</main>
+
+<script>
+  var OFFENE_STATUS = ["neu", "kontaktiert", "angebot"];
+
+  var euro = new Intl.NumberFormat("de-DE", {
+    style: "currency",
+    currency: "EUR",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0
+  });
+  var zahl = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 });
+
+  function alsZahl(wert) {
+    if (typeof wert === "number") return isFinite(wert) ? wert : 0;
+    if (typeof wert === "string") {
+      var n = Number(wert.trim().replace(/\s/g, ""));
+      return isFinite(n) ? n : 0;
+    }
+    return 0;
+  }
+
+  function normal(text) {
+    return String(text == null ? "" : text).trim().toLowerCase();
+  }
+
+  function zeigeFehler(text) {
+    document.getElementById("laden").hidden = true;
+    document.getElementById("inhalt").hidden = true;
+    document.getElementById("meldung-text").textContent = text;
+    document.getElementById("meldung").hidden = false;
+  }
+
+  function zeigeDaten(daten) {
+    if (!daten || !Array.isArray(daten.status)) {
+      zeigeFehler("Die Datei daten.json hat nicht den erwarteten Aufbau: Es fehlt die Liste „status“.");
+      return;
+    }
+
+    var eintraege = daten.status.map(function (e) {
+      return {
+        status: String(e && e.Status != null ? e.Status : "").trim(),
+        anzahl: alsZahl(e && e.count_Name),
+        summe: alsZahl(e && e.sum_Wert)
+      };
+    });
+
+    var leadsOffen = 0, wertOffen = 0, angebote = 0;
+    eintraege.forEach(function (e) {
+      var s = normal(e.status);
+      if (OFFENE_STATUS.indexOf(s) !== -1) {
+        leadsOffen += e.anzahl;
+        wertOffen += e.summe;
+      }
+      if (s === "angebot") angebote += e.anzahl;
+    });
+
+    document.getElementById("stand").textContent =
+      daten.stand != null && String(daten.stand).trim() !== "" ? String(daten.stand) : "unbekannt";
+    document.getElementById("leads-offen").textContent = zahl.format(leadsOffen);
+    document.getElementById("wert-offen").textContent = euro.format(wertOffen);
+    document.getElementById("angebote").textContent = zahl.format(angebote);
+
+    var maxAnzahl = eintraege.reduce(function (m, e) { return Math.max(m, e.anzahl); }, 0);
+    var liste = document.getElementById("balken");
+    liste.innerHTML = "";
+
+    eintraege.forEach(function (e) {
+      var li = document.createElement("li");
+      li.className = "balken-zeile";
+
+      var kopf = document.createElement("div");
+      kopf.className = "balken-kopf";
+
+      var name = document.createElement("span");
+      name.className = "name";
+      name.textContent = e.status || "(ohne Status)";
+
+      var zahlen = document.createElement("span");
+      zahlen.className = "zahlen";
+      zahlen.textContent = zahl.format(e.anzahl) + (e.anzahl === 1 ? " Lead" : " Leads") +
+        " · " + euro.format(e.summe);
+
+      kopf.appendChild(name);
+      kopf.appendChild(zahlen);
+
+      var spur = document.createElement("div");
+      spur.className = "balken-spur";
+      var fuellung = document.createElement("div");
+      fuellung.className = "balken-fuellung";
+      var prozent = maxAnzahl > 0 ? (e.anzahl / maxAnzahl) * 100 : 0;
+      fuellung.style.width = prozent + "%";
+      if (e.anzahl === 0) fuellung.style.minWidth = "0";
+      spur.appendChild(fuellung);
+      spur.setAttribute("role", "img");
+      spur.setAttribute("aria-label", (e.status || "ohne Status") + ": " + zahl.format(e.anzahl) + " Leads");
+
+      li.appendChild(kopf);
+      li.appendChild(spur);
+      liste.appendChild(li);
+    });
+
+    if (eintraege.length === 0) {
+      var leer = document.createElement("li");
+      leer.textContent = "Keine Status-Einträge vorhanden.";
+      liste.appendChild(leer);
+    }
+
+    document.getElementById("laden").hidden = true;
+    document.getElementById("meldung").hidden = true;
+    document.getElementById("inhalt").hidden = false;
+  }
+
+  function laden() {
+    // Zeitstempel + no-store: jedes Mal frisch, ohne Zwischenspeicher
+    var url = "daten.json?t=" + Date.now();
+    fetch(url, { cache: "no-store" })
+      .then(function (antwort) {
+        if (!antwort.ok) {
+          throw new Error("Die Datei daten.json wurde nicht gefunden oder ist nicht erreichbar (Fehler " +
+            antwort.status + "). Bitte prüfen, ob sie im selben Ordner wie dashboard.html liegt.");
+        }
+        return antwort.text();
+      })
+      .then(function (text) {
+        var daten;
+        try {
+          daten = JSON.parse(text);
+        } catch (e) {
+          throw new Error("Die Datei daten.json ist vorhanden, enthält aber kein gültiges JSON. Bitte den Inhalt prüfen.");
+        }
+        zeigeDaten(daten);
+      })
+      .catch(function (fehler) {
+        var text = fehler && fehler.message ? fehler.message : "Unbekannter Fehler.";
+        if (location.protocol === "file:") {
+          text = "Die Seite wurde direkt als Datei vom Computer geöffnet. Browser erlauben dabei aus Sicherheitsgründen " +
+            "nicht, daten.json nachzuladen. Bitte die Seite über einen Webserver öffnen, z. B. über GitHub Pages " +
+            "oder lokal mit „python3 -m http.server“ im Ordner.";
+        } else if (fehler instanceof TypeError) {
+          text = "Die Datei daten.json konnte nicht abgerufen werden. Bitte Internetverbindung prüfen und die Seite neu laden.";
+        }
+        zeigeFehler(text);
+      });
+  }
+
+  laden();
+</script>
+</body>
+</html>
